@@ -302,7 +302,11 @@ fn example_object(s: &str) -> Option<(DataSet, Prim)> {
 fn expand(s: &str, sel: &Selector, tags: &[(&str, &str)]) -> String {
     let mut out = s.to_string();
     for (i, c) in sel.conds.iter().enumerate() {
-        let Some(k) = c.key() else { continue };
+        let k = match c {
+            Cond::KeyRegex(re, false) => tags.iter().map(|(k, _)| *k).find(|k| re.is_match(k)),
+            _ => c.key(),
+        };
+        let Some(k) = k else { continue };
         let v = tags.iter().find(|(tk, _)| *tk == k).map(|(_, v)| *v).unwrap_or("");
         out = out.replace(&format!("{{{i}.key}}"), k).replace(&format!("{{{i}.value}}"), v).replace(&format!("{{{i}.tag}}"), &format!("{k}={v}"));
     }
@@ -311,7 +315,7 @@ fn expand(s: &str, sel: &Selector, tags: &[(&str, &str)]) -> String {
 
 fn hit(r: &Rule, sel: &Selector, tags: &[(&str, &str)]) -> Hit {
     let (fmt, args) = &r.message;
-    let mut msg = fmt.clone();
+    let mut msg = fmt.replace("''", "'");
     for (i, a) in args.iter().enumerate() {
         msg = msg.replace(&format!("{{{i}}}"), &expand(a, sel, tags));
     }
@@ -418,6 +422,13 @@ way > node[y] { throwWarning: "child"; }
         ds.finish_load();
         assert!(rs.check(&ds, Prim::Node(n)).iter().any(|h| h.message == "child"));
         assert!(!rs.check(&ds, Prim::Node(lone)).iter().any(|h| h.message == "child"), "not in a way");
+    }
+
+    #[test]
+    fn messages_fill_regex_keys_and_unescape_quotes() {
+        let rs = RuleSet::parse("t", "*[!wikipedia][/^wikipedia:/] { throwWarning: tr(\"''{0}'' tag is set, but no ''{1}'' tag.\", \"{1.key}\", \"{0.key}\"); }");
+        let (ds, p) = example_object("node wikipedia:en=a").unwrap();
+        assert_eq!(rs.check(&ds, p)[0].message, "'wikipedia:en' tag is set, but no 'wikipedia' tag.");
     }
 
     #[test]
