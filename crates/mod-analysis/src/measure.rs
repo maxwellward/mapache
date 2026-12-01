@@ -103,6 +103,13 @@ fn profile_classes(c: &Compiled) -> Vec<usize> {
         .collect()
 }
 
+/// A row's title: a rule file's group before its message, which can be
+/// just a key ("questionable key (ending with a number): amenity_1").
+fn title(i: &Issue) -> String {
+    let group = i.detail.split(" · use ").next().filter(|g| i.rule.is_some() && !g.is_empty() && !g.starts_with("use "));
+    group.map_or_else(|| i.message.clone(), |g| format!("{g}: {}", i.message))
+}
+
 /// Measure `objects`. `issues` are the validator's on the data (the
 /// whole data's, so every object's are there); those `ignored` says the
 /// user set aside don't count.
@@ -124,7 +131,7 @@ pub fn summary(ds: &DataSet, objects: &[Prim], packs: &[Arc<Compiled>], issues: 
         }
         // One rule can have many selectors, each filling in its own message.
         let key = (i.code, i.rule.as_deref().map(|r| (r, i.message.as_str())));
-        let row = by_code.entry(key).or_insert_with(|| IssueRow { code: i.code, severity: i.severity, title: i.message.clone(), count: 0, objects: Vec::new() });
+        let row = by_code.entry(key).or_insert_with(|| IssueRow { code: i.code, severity: i.severity, title: title(i), count: 0, objects: Vec::new() });
         row.count += 1;
         row.severity = row.severity.min(i.severity);
         row.objects.extend(touched);
@@ -258,6 +265,10 @@ mod tests {
         let rule = |id: &str, msg: &str| mapache_validator::Issue { rule: Some(id.into()), ..mapache_validator::issue(Severity::Warning, "rule", msg, String::new(), vec![bare], None) };
         let s = summary(&ds, &objs, std::slice::from_ref(&c), &[rule("a", "A"), rule("b", "B"), rule("b", "B"), rule("b", "C")], |_| false);
         assert_eq!(s.issues.iter().map(|r| (r.title.as_str(), r.count)).collect::<Vec<_>>(), [("B", 2), ("A", 1), ("C", 1)], "a row per rule message");
+        let grouped = |detail: &str| mapache_validator::Issue { rule: Some("q".into()), detail: detail.into(), ..mapache_validator::issue(Severity::Warning, "rule", "amenity_1", String::new(), vec![bare], None) };
+        for (detail, want) in [("questionable key", "questionable key: amenity_1"), ("questionable key · use x", "questionable key: amenity_1"), ("use x", "amenity_1"), ("", "amenity_1")] {
+            assert_eq!(summary(&ds, &objs, std::slice::from_ref(&c), &[grouped(detail)], |_| false).issues[0].title, want);
+        }
         assert_eq!(s.profiles.len(), 1, "a bench has only optional keys: no profile");
         let r = &s.profiles[0];
         assert_eq!(r.objects.len(), 3);
