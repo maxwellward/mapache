@@ -83,6 +83,8 @@ fn fnv(s: &str) -> u64 {
 /// One rule firing on one object.
 #[derive(Clone, Debug)]
 pub struct Hit {
+    /// The rule's id.
+    pub rule: String,
     pub severity: Severity,
     pub message: String,
     pub group: Option<String>,
@@ -338,6 +340,7 @@ fn hit(r: &Rule, sel: &Selector, tags: &[(&str, &str)]) -> Hit {
         changes
     });
     Hit {
+        rule: r.id.clone(),
         severity: r.severity,
         message: msg,
         group: r.group.clone(),

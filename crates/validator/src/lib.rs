@@ -217,11 +217,14 @@ pub struct Issue {
     #[serde(skip)]
     pub prims: Vec<Prim>,
     pub fix: Option<Fix>,
+    /// The rule file rule it came from (`code` is `rule` for them all).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
 }
 
 /// An issue about `prims` (for checks, built-in and the modules').
 pub fn issue(severity: Severity, code: &'static str, message: &str, detail: String, prims: Vec<Prim>, fix: Option<Fix>) -> Issue {
-    Issue { severity, code, message: message.into(), detail, prims, fix }
+    Issue { severity, code, message: message.into(), detail, prims, fix, rule: None }
 }
 
 /// A fix that sets these tags on the issue's objects (null removes).
@@ -519,7 +522,7 @@ fn tag_checks(ds: &DataSet, p: Prim, issues: &mut Vec<Issue>, off: &Off) {
                 let tags: serde_json::Map<String, Value> = changes.into_iter().map(|(k, v)| (k, v.map_or(Value::Null, Value::String))).collect();
                 set_tags_fix(tags, "Apply suggested fix")
             });
-            issues.push(issue(h.severity, "rule", &h.message, detail, vec![p], fix));
+            issues.push(Issue { rule: Some(h.rule), ..issue(h.severity, "rule", &h.message, detail, vec![p], fix) });
         }
     }
     if let Some(f) = tags.get("fixme").or(tags.get("FIXME")) {
@@ -739,6 +742,7 @@ fn connection_checks(ds: &DataSet, w: WayIdx, issues: &mut Vec<Issue>) {
                 // The end node (not the other road): the fix runs on it.
                 prims: vec![Prim::Node(end), Prim::Way(w)],
                 fix: Some(Fix::new("Connect", "tool.connect_ends", json!({ "max": (dist + 0.5).max(NEAR_M) }))),
+                rule: None,
             });
         }
     }

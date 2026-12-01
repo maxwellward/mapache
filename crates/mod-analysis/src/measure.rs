@@ -13,7 +13,7 @@ use mapache_validator::{Issue, Severity};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-/// One issue code: how many, how bad, on which objects.
+/// One issue code (one rule message, for rule files): how many, how bad, on which objects.
 #[derive(Clone, Debug)]
 pub struct IssueRow {
     pub code: &'static str,
@@ -112,7 +112,7 @@ pub fn summary(ds: &DataSet, objects: &[Prim], packs: &[Arc<Compiled>], issues: 
     out.untagged = objects.iter().copied().filter(|&p| !matches!(p, Prim::Node(_)) && ds.tags(p).is_empty()).collect();
 
     // Issues touching the objects, by code.
-    let mut by_code: FxHashMap<&'static str, IssueRow> = FxHashMap::default();
+    let mut by_code: FxHashMap<(&'static str, Option<(&str, &str)>), IssueRow> = FxHashMap::default();
     let mut problems: FxHashSet<Prim> = FxHashSet::default();
     for i in issues.iter().filter(|i| !ignored(i)) {
         let touched: Vec<Prim> = i.prims.iter().copied().filter(|p| set.contains(p)).collect();
@@ -122,7 +122,9 @@ pub fn summary(ds: &DataSet, objects: &[Prim], packs: &[Arc<Compiled>], issues: 
         if i.severity != Severity::Info {
             problems.extend(touched.iter().copied());
         }
-        let row = by_code.entry(i.code).or_insert_with(|| IssueRow { code: i.code, severity: i.severity, title: i.message.clone(), count: 0, objects: Vec::new() });
+        // One rule can have many selectors, each filling in its own message.
+        let key = (i.code, i.rule.as_deref().map(|r| (r, i.message.as_str())));
+        let row = by_code.entry(key).or_insert_with(|| IssueRow { code: i.code, severity: i.severity, title: i.message.clone(), count: 0, objects: Vec::new() });
         row.count += 1;
         row.severity = row.severity.min(i.severity);
         row.objects.extend(touched);
@@ -132,7 +134,7 @@ pub fn summary(ds: &DataSet, objects: &[Prim], packs: &[Arc<Compiled>], issues: 
         r.objects.sort_unstable();
         r.objects.dedup();
     }
-    rows.sort_by(|a, b| a.severity.cmp(&b.severity).then(b.count.cmp(&a.count)).then(a.code.cmp(b.code)));
+    rows.sort_by(|a, b| a.severity.cmp(&b.severity).then(b.count.cmp(&a.count)).then(a.code.cmp(b.code)).then(a.title.cmp(&b.title)));
     out.issues = rows;
     let mut problems: Vec<Prim> = problems.into_iter().collect();
     problems.sort_unstable();
@@ -253,6 +255,9 @@ mod tests {
         assert_eq!(s.with_problems, vec![bare], "information isn't a problem");
         assert!((s.issue_rate() - 25.0).abs() < 1e-9);
         assert_eq!(s.issues.iter().map(|r| r.code).collect::<Vec<_>>(), ["x_test", "x_note"], "worst first");
+        let rule = |id: &str, msg: &str| mapache_validator::Issue { rule: Some(id.into()), ..mapache_validator::issue(Severity::Warning, "rule", msg, String::new(), vec![bare], None) };
+        let s = summary(&ds, &objs, std::slice::from_ref(&c), &[rule("a", "A"), rule("b", "B"), rule("b", "B"), rule("b", "C")], |_| false);
+        assert_eq!(s.issues.iter().map(|r| (r.title.as_str(), r.count)).collect::<Vec<_>>(), [("B", 2), ("A", 1), ("C", 1)], "a row per rule message");
         assert_eq!(s.profiles.len(), 1, "a bench has only optional keys: no profile");
         let r = &s.profiles[0];
         assert_eq!(r.objects.len(), 3);
