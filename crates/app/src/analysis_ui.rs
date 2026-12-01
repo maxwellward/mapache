@@ -503,12 +503,15 @@ pub fn tab(ui: &mut egui::Ui, t: &mut AnalysisTab, editor: &Editor, view: BBox, 
         if !s.issues.is_empty() {
             crate::theme::section_title(ui, tr("Issues"), Some(s.issues.iter().map(|r| r.count).sum()), |_| {});
             for r in &s.issues {
-                ui.horizontal(|ui| {
-                    let (icon, color) = crate::theme::severity(ui, r.severity);
-                    ui.label(RichText::new(icons::icon(icon)).color(color));
-                    ui.add(egui::Label::new(crate::i18n::tr_msg(&r.title)).truncate());
-                    count(ui, r.count.to_string(), tr("Select them"), true, &r.objects, ds, calls, hover);
-                });
+                egui::Sides::new().shrink_left().show(
+                    ui,
+                    |ui| {
+                        let (icon, color) = crate::theme::severity(ui, r.severity);
+                        ui.label(RichText::new(icons::icon(icon)).color(color));
+                        ui.add(egui::Label::new(crate::i18n::tr_msg(&r.title)).truncate());
+                    },
+                    |ui| count(ui, r.count.to_string(), tr("Select them"), true, &r.objects, ds, calls, hover),
+                );
             }
         }
 
